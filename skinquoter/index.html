@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skin Quoter — анализ рынка</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1114;--panel:#171d21;--line:#303a41;--ink:#edf2f2;--muted:#a9b5b8;--accent:#bbf770;--error:#ff9d95}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header{border-bottom:1px solid var(--line);padding:16px max(5vw,20px);display:flex;justify-content:space-between;align-items:center;gap:12px}
+.brand{font-size:22px;font-weight:800;letter-spacing:-.06em}.brand span{color:var(--accent)}
+main{max-width:1180px;padding:35px 24px;margin:auto}h1{font-size:clamp(34px,6vw,66px);letter-spacing:-.06em;line-height:1;margin:0 0 12px}
+h2{font-size:21px;margin:0 0 14px;letter-spacing:-.02em}h3{margin:20px 0 6px}p{margin:0 0 12px}.muted{color:var(--muted)}
+.grid{display:grid;grid-template-columns:minmax(230px,1fr) minmax(0,1.9fr);gap:16px;margin:28px 0 16px}
+.panel{padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:16px;min-width:0}
+label{display:block;color:var(--muted);font-size:13px;font-weight:650;margin-bottom:12px}
+input,select,button{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:8px;font:inherit}
+input,select{margin-top:5px;background:var(--bg);color:var(--ink)}button{background:var(--accent);color:#152011;font-weight:750;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}.secondary{background:transparent;color:var(--accent);border-color:#567236}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.quick{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}.quick button{width:auto;padding:5px 9px;font-size:12px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}.metric{border-top:1px solid var(--line);padding-top:8px}
+.metric strong{display:block;font-size:21px}.verdict{color:var(--accent);font-size:22px;font-weight:750}
+ol,ul{padding-left:20px}li{margin:5px 0}details{margin-top:14px;color:var(--muted)}summary{cursor:pointer}.error{color:var(--error)}
+@media(max-width:700px){.grid{grid-template-columns:1fr}header{font-size:12px}.panel{padding:17px}}
+</style>
+</head>
+<body>
+<header><div class="brand">Skin <span>Quoter</span></div><div class="muted" id="snapshot">Демо-рынок</div></header>
+<main>
+<h1>Проверка цены скина</h1>
+<p class="muted">Сравните объявление с завершёнными сделками и найдите варианты в своём бюджете.</p>
+<div class="grid">
+<section class="panel">
+<h2>Объявление</h2>
+<div class="quick" aria-label="Примеры">
+<button class="secondary" data-sku="ember-field" data-price="4850">Типичная цена</button>
+<button class="secondary" data-sku="ember-mint" data-price="7600">Выше рынка</button>
+<button class="secondary" data-sku="lunar-mint" data-price="10500">Редкий скин</button>
+</div>
+<form id="scan">
+<label>Скин и состояние<select id="sku" required></select></label>
+<div class="row">
+<label>Цена объявления, ₽<input id="price" type="number" min="1" max="1000000" value="4850" required></label>
+<label>Бюджет, ₽<input id="budget" type="number" min="1" max="1000000" value="6500" required></label>
+</div>
+<label id="ask" hidden>Запрос агенту<input id="question" maxlength="500" placeholder="Например, найди альтернативы"></label>
+<button id="submit" disabled>Проверить цену</button>
+</form>
+</section>
+<section class="panel" aria-live="polite">
+<h2>Рыночная оценка</h2>
+<div id="result"><p class="muted">Выберите пример или заполните параметры объявления.</p></div>
+</section>
+</div>
+<section class="panel">
+<h2>Отслеживание цены</h2>
+<form id="watch" class="row">
+<label>Целевой порог для выбранного скина, ₽<input id="target" type="number" min="1" max="1000000" value="5000" required></label>
+<div><button id="save" class="secondary" disabled>Добавить в список</button></div>
+</form>
+<div id="watches" aria-live="polite"></div>
+</section>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const rub = value => new Intl.NumberFormat('ru-RU').format(value) + ' ₽';
+const catalog = new Map();
+const label = sku => catalog.get(sku) ?? sku;
+function add(parent, tag, body, className) {
+  const node = document.createElement(tag);
+  node.textContent = body;
+  if (className) node.className = className;
+  parent.append(node);
+  return node;
+}
+async function api(path, body) {
+  const response = await fetch('/api/' + path, body === undefined ? {} : {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+  });
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error);
+  return result;
+}
+function watches(items) {
+  const panel = el('watches');
+  panel.replaceChildren();
+  if (!items.length) return add(panel,'p','Список пока пуст.','muted');
+  const list = add(panel,'ul','');
+  for (const item of items) {
+    const matches = item.matches.map(x => rub(x.price)).join(', ');
+    add(list,'li',label(item.sku) + ' до ' + rub(item.target) + ' · ' + (matches || 'совпадений нет'));
+  }
+}
+function render(data) {
+  const panel = el('result');
+  panel.replaceChildren();
+  const v = data.valuation;
+  if (v) {
+    const verdicts = {insufficient:'Недостаточно данных',above:'Выше рынка',below:'Ниже рынка',typical:'Близко к рынку'};
+    add(panel,'div',verdicts[v.verdict],'verdict');
+    const metrics = add(panel,'div','','metrics');
+    for (const [title,value] of [
+      ['Медиана',v.gap_pct === null ? '—' : rub(v.median)],
+      ['Сделок за ' + v.days + ' дн.',v.sales],
+      ['Отклонение',v.gap_pct === null ? '—' : ((v.gap_pct > 0 ? '+' : '') + v.gap_pct + '%')]
+    ]) {
+      const tile = add(metrics,'div','','metric');
+      add(tile,'span',title,'muted');
+      add(tile,'strong',value);
+    }
+    const reason = v.gap_pct === null
+      ? 'Для оценки нужно не менее 8 сделок, включая хотя бы одну за последние 7 дней.'
+      : 'Ориентир по сопоставимым продажам · ' + rub(v.range[0]) + ' – ' + rub(v.range[1]);
+    add(panel,'p',reason,'muted');
+    if (v.trend_pct !== null) add(panel,'p','Медиана за последние 14 дней ' +
+      (v.trend_pct > 0 ? '+' : '') + v.trend_pct + '% к предыдущим 14 дням.','muted');
+  }
+  if (data.alternatives) {
+    add(panel,'h3','Варианты в бюджете');
+    const list = add(panel,'ul','');
+    for (const item of data.alternatives) {
+      add(list,'li',label(item.sku) + ' · ' + rub(item.price) + ' · ' +
+        (item.gap_pct > 0 ? '+' : '') + item.gap_pct + '% к медиане');
+    }
+    if (!data.alternatives.length) add(panel,'p','Подходящих предложений нет.','muted');
+  }
+  const trace = add(panel,'details','');
+  add(trace,'summary','Ход проверки');
+  add(trace,'p',data.engine + ' · ' + data.trace.join(' → '));
+}
+async function scan(event) {
+  event?.preventDefault();
+  const button = el('submit');
+  if (button.disabled) return;
+  button.disabled = true;
+  el('result').replaceChildren();
+  add(el('result'),'p','Проверяем сделки…','muted');
+  try {
+    render(await api('scan',{sku:el('sku').value,price:Number(el('price').value),
+      budget:Number(el('budget').value),question:el('question').value}));
+  } catch (error) {
+    el('result').replaceChildren();
+    add(el('result'),'p',error.message,'error');
+  } finally { button.disabled = false; }
+}
+el('scan').addEventListener('submit',scan);
+for (const button of document.querySelectorAll('[data-sku]')) button.addEventListener('click',() => {
+  el('sku').value = button.dataset.sku;
+  el('price').value = button.dataset.price;
+  el('question').value = '';
+  el('scan').requestSubmit();
+});
+el('watch').addEventListener('submit',async event => {
+  event.preventDefault();
+  const button = el('save');
+  button.disabled = true;
+  try { watches(await api('watch',{sku:el('sku').value,target:Number(el('target').value)})); }
+  catch (error) { add(el('watches'),'p',error.message,'error'); }
+  finally { button.disabled = false; }
+});
+(async () => {
+  try {
+    const meta = await api('catalog');
+    el('snapshot').textContent = 'Синтетический рынок · ' + meta.as_of;
+    for (const item of meta.items) {
+      const name = item.name + ' · ' + item.condition;
+      catalog.set(item.sku,name);
+      const option = add(el('sku'),'option',name);
+      option.value = item.sku;
+    }
+    el('ask').hidden = !meta.ollama;
+    el('submit').disabled = false;
+    el('save').disabled = false;
+    watches(await api('watch'));
+  } catch (error) { add(el('result'),'p',error.message,'error'); }
+})();
+</script>
+</body>
+</html>
+
